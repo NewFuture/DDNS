@@ -170,25 +170,25 @@ class TestAliesaProvider(BaseProviderTestCase):
 
     def test_update_record_logic(self):
         """Test update record logic with various response formats"""
-        # Test successful update
-        update_response = {"RecordId": "123456"}
-        result = bool(update_response and update_response.get("RecordId"))
-        self.assertTrue(result)
+        from base_test import patch
 
-        # Test update with additional fields
-        update_response = {"RecordId": "123456", "Status": "success", "Message": "Record updated"}
-        result = bool(update_response and update_response.get("RecordId"))
-        self.assertTrue(result)
+        old_record = {"RecordId": "123456", "Data": {"Value": "192.168.1.100"}, "RecordType": "A/AAAA", "Ttl": 300}
 
-        # Test failed update (no RecordId)
-        update_response = {"Error": "Record not found"}
-        result = bool(update_response and update_response.get("RecordId"))
-        self.assertFalse(result)
+        def update(response):
+            with patch.object(self.provider, "_request", return_value=response):
+                return self.provider._update_record("zone123", old_record, "192.168.1.200", "A", 600, None, {})
+
+        # Test successful update (UpdateRecord returns only RequestId)
+        self.assertTrue(update({"RequestId": "ABC-123"}))
+
+        # Test failed update (error body)
+        self.assertFalse(update({"RequestId": "ABC-123", "Code": "InvalidRecordId", "Message": "Record not found"}))
+
+        # Test failed update (no RequestId)
+        self.assertFalse(update({"Error": "Record not found"}))
 
         # Test failed update (empty response)
-        update_response = {}
-        result = bool(update_response and update_response.get("RecordId"))
-        self.assertFalse(result)
+        self.assertFalse(update({}))
 
     def test_update_record_change_detection(self):
         """Test update record change detection logic"""
@@ -264,7 +264,7 @@ class TestAliesaProvider(BaseProviderTestCase):
         }
 
         with patch.object(self.provider, "_request") as mock_request:
-            mock_request.return_value = {"RecordId": "123456"}
+            mock_request.return_value = {"RequestId": "REQ-3"}
 
             # extra should override old_record's Proxied value
             extra = {"Proxied": True, "Comment": "New comment"}
@@ -276,6 +276,38 @@ class TestAliesaProvider(BaseProviderTestCase):
             self.assertEqual(call_kwargs["Proxied"], True)  # Should use extra, not old_record's False
             self.assertEqual(call_kwargs["Comment"], "New comment")
             self.assertTrue(result)
+
+    def test_update_record_success_without_record_id(self):
+        """UpdateRecord (2024-09-10) returns only RequestId on success, which must count as success"""
+        from base_test import patch
+
+        old_record = {
+            "RecordId": "123456",
+            "RecordName": "www.example.com",
+            "Data": {"Value": "192.168.1.100"},
+            "RecordType": "A/AAAA",
+            "Ttl": 300,
+        }
+        with patch.object(self.provider, "_request", return_value={"RequestId": "REQ-1"}):
+            result = self.provider._update_record("zone123", old_record, "192.168.1.200", "A", 600, None, {})
+        self.assertTrue(result)
+
+    def test_update_record_failure_responses(self):
+        """Empty, missing or error-body responses from UpdateRecord must still fail"""
+        from base_test import patch
+
+        old_record = {
+            "RecordId": "123456",
+            "RecordName": "www.example.com",
+            "Data": {"Value": "192.168.1.100"},
+            "RecordType": "A/AAAA",
+            "Ttl": 300,
+        }
+        error_body = {"RequestId": "REQ-2", "Code": "InvalidRecordId.NotFound", "Message": "not found"}
+        for response in (None, {}, "", error_body):
+            with patch.object(self.provider, "_request", return_value=response):
+                result = self.provider._update_record("zone123", old_record, "192.168.1.200", "A", 600, None, {})
+            self.assertFalse(result, response)
 
     def test_domain_formatting(self):
         """Test domain formatting for various subdomain and main domain combinations"""
@@ -486,7 +518,7 @@ class TestAliesaProviderAPIResponse(BaseProviderTestCase):
 
     def test_successful_response_detection(self):
         """Test successful API response detection logic"""
-        # Test create/update success detection
+        # Test create success detection
         success_response = {"RecordId": "123456", "RequestId": "ABC-123"}
         is_success = bool(success_response and success_response.get("RecordId"))
         self.assertTrue(is_success)
