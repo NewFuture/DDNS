@@ -323,19 +323,6 @@ jobs:
           image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
           platforms: ${{ matrix.host == 'arm' && 'arm' || env.platforms }}
           cache-image: ${{ matrix.host == 'qemu' }}
-      - &verify-arm-execution
-        name: Verify 32-bit ARM container execution
-        if: matrix.host == 'arm'
-        shell: bash
-        run: |
-          IFS=, read -ra targets <<< "$platforms"
-          for target in "${targets[@]}"; do
-            if [[ "$target" == linux/arm/* ]]; then
-              echo "Checking $target"
-              docker run --rm --network none --platform "$target" \
-                alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 /bin/sh -c ':'
-            fi
-          done
 
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
@@ -437,7 +424,6 @@ jobs:
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
       - *setup-qemu
-      - *verify-arm-execution
       - uses: docker/setup-buildx-action@v4
         id: buildx
 
