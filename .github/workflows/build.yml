@@ -308,6 +308,34 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # The Docker 29.4.2 seccomp profile on ubuntu-latest breaks i386 glibc sockets.
+      - uses: docker/setup-docker-action@v5.8.0
+        if: matrix.host == 'amd' && matrix.libc == 'glibc'
+        with:
+          version: v29.10.2
+          set-host: true
+
+      - &setup-arm-qemu
+        uses: docker/setup-qemu-action@v4
+        if: matrix.host == 'arm'
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: arm
+          cache-image: false
+      - &verify-arm-execution
+        name: Verify 32-bit ARM container execution
+        if: matrix.host == 'arm'
+        shell: bash
+        run: |
+          IFS=, read -ra targets <<< "$platforms"
+          for target in "${targets[@]}"; do
+            if [[ "$target" == linux/arm/* ]]; then
+              echo "Checking $target"
+              docker run --rm --network none --platform "$target" \
+                alpine:3.23@sha256:469c9ea410b9215eaee7976ba6c0639039b444be8e5d638f7abbada189971eb2 /bin/sh -c ':'
+            fi
+          done
+
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
         with:
@@ -407,6 +435,8 @@ jobs:
       - run: python3 .github/patch.py docker
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
+      - *setup-arm-qemu
+      - *verify-arm-execution
       - uses: docker/setup-qemu-action@v4 # 仅仅在需要时启用 QEMU 支持
         if: matrix.host == 'qemu'
         with:
