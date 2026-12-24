@@ -152,7 +152,7 @@ Supported types:
 * `"cmd:xxx"`: Execute specified command and use its output as IP
 * `"shell:xxx"`: Use system shell to run command and use its output as IP
 
-The `public` and `url:` rules extract addresses only from successful HTTP responses. An error response falls back to the next API or rule instead of using an IP found in its error page. IPv6 addresses retain complete dotted-IPv4 tails, such as `2001:db8::192.0.2.10`.
+The `public` and `url:` rules extract addresses only from successful HTTP responses. An error response falls back to the next API or rule instead of using an IP found in its error page. DDNS skips partial matches in longer dotted numbers such as `192.0.2.256` and tries the next API or rule if it finds no complete IPv4 address. IPv6 addresses retain complete dotted-IPv4 tails, such as `2001:db8::192.0.2.10`.
 
 Configuration examples:
 
