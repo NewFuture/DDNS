@@ -387,6 +387,22 @@ class TestIpModule(unittest.TestCase):
             self.assertEqual(mock_request.call_count, 2)
 
     @patch("ddns.ip.request")
+    def test_invalid_ipv4_literal_does_not_yield_a_valid_fragment(self, mock_request):
+        """A partial match could point a DNS record at a different host."""
+        for address in ("999.0.2.10", "192.0.2.256", "192.0.2.1000", "192.0.2.10.5"):
+            mock_request.return_value = HttpResponse(200, "OK", {}, address)
+
+            self.assertIsNone(ip.public_v4("https://test.example.com/ip"), address)
+
+    @patch("ddns.ip.request")
+    def test_ipv4_discovery_skips_malformed_address_in_text(self, mock_request):
+        """Keep looking for a complete address, including next to punctuation."""
+        mock_request.return_value = HttpResponse(200, "OK", {}, "Previous: 192.0.2.999, IP...198.51.100.255.")
+
+        self.assertEqual(ip.public_v4(), "198.51.100.255")
+        self.assertEqual(mock_request.call_count, 1)
+
+    @patch("ddns.ip.request")
     def test_ipv6_literals_are_not_truncated(self, mock_request):
         """Keep compressed, uncompressed, and embedded-IPv4 literals complete."""
         for address in (
