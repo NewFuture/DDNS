@@ -118,7 +118,8 @@ class AliesaProvider(AliBaseProvider):
             **extra
         )  # fmt: skip
 
-        if data and data.get("RecordId"):
+        # UpdateRecord 成功时只返回 RequestId (无 RecordId)，失败时返回带 Code 的错误体
+        if isinstance(data, dict) and data.get("RequestId") and not data.get("Code"):
             self.logger.info("Record updated: %s", data)
             return True
 
