@@ -12,7 +12,12 @@ from .util.try_run import try_run
 ssl_verify = "auto"
 
 # IPV4正则
-IPV4_REG = r"((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])"
+# Reject fragments of longer dotted numbers while allowing sentence-ending periods.
+IPV4_REG = (
+    r"(?<![0-9])(?<![0-9]\.)"
+    r"((25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])\.){3,3}(25[0-5]|(2[0-4]|1{0,1}[0-9]){0,1}[0-9])"
+    r"(?![0-9]|\.[0-9])"
+)
 # IPV6正则
 # https://community.helpsystems.com/forums/intermapper/miscellaneous-topics/5acc4fcf-fa83-e511-80cf-0050568460e4
 # Keep full IPv6 literals while allowing compact text labels such as IP:<address>.

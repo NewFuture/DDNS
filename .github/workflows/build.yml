@@ -204,7 +204,7 @@ jobs:
         run: python3 -m unittest -v
 
       - name: Build Executable
-        uses: Nuitka/Nuitka-Action@v1.4
+        uses: Nuitka/Nuitka-Action@v1.5
         with:
           caching-key: ${{ matrix.arch }}
           nuitka-version: 4.2
@@ -242,7 +242,7 @@ jobs:
 
       - name: Build Windows App (standalone)
         if: runner.os == 'Windows'
-        uses: Nuitka/Nuitka-Action@v1.4
+        uses: Nuitka/Nuitka-Action@v1.5
         with:
           caching-key: ${{ matrix.arch }}
           nuitka-version: 4.2
@@ -304,9 +304,25 @@ jobs:
       # glibc: 基于 debian linux/386,linux/amd64,linux/arm/v7,linux/arm64/v8
       # musl: 基于 alpine  linux/386,linux/amd64,linux/arm64/v8,linux/arm/v7,linux/arm/v6
       platforms: ${{ matrix.host == 'amd' && 'linux/386,linux/amd64' || matrix.libc == 'glibc' && 'linux/arm/v7,linux/arm64/v8' || 'linux/arm/v6,linux/arm/v7,linux/arm64/v8' }}
-    timeout-minutes: 10
+    # Emulated 32-bit ARM compilation can take more than ten minutes.
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+
+      # The Docker 29.4.2 seccomp profile on ubuntu-latest breaks i386 glibc sockets.
+      - uses: docker/setup-docker-action@v5.8.0
+        if: matrix.host == 'amd' && matrix.libc == 'glibc'
+        with:
+          version: v29.10.2
+          set-host: true
+
+      - &setup-qemu
+        uses: docker/setup-qemu-action@v4
+        if: matrix.host != 'amd'
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: ${{ matrix.host == 'arm' && 'arm' || env.platforms }}
+          cache-image: ${{ matrix.host == 'qemu' }}
 
       - uses: docker/setup-buildx-action@v4
       - uses: docker/build-push-action@v7
@@ -407,10 +423,7 @@ jobs:
       - run: python3 .github/patch.py docker
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
-      - uses: docker/setup-qemu-action@v4 # 仅仅在需要时启用 QEMU 支持
-        if: matrix.host == 'qemu'
-        with:
-          platforms: ${{ env.platforms }}
+      - *setup-qemu
       - uses: docker/setup-buildx-action@v4
         id: buildx
 

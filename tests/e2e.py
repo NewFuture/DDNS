@@ -159,6 +159,8 @@ class _FixtureHandler(BaseHTTPRequestHandler):
             self._send(200, body, "application/json; charset=utf-8")
         elif path == "/ip/invalid":
             self._send(200, "address unavailable")
+        elif path == "/ip/malformed-v4":
+            self._send(200, "198.51.100.256")
         elif path == "/ip/v4":
             self._send(200, "current address: {}\n".format(TEST_IPV4))
         elif path == "/ip/v6":
@@ -501,7 +503,7 @@ class TestCliE2E(OfflineE2ETestCase):
             self.assertEqual(len(self.fixture_state.requests_for("/missing")), attempt)
 
     def test_cli_only_dual_stack_and_rule_fallback(self):
-        """Resolve both address families and fall back after an unusable rule."""
+        """Resolve both address families and fall back after missing or malformed addresses."""
         result = self._run(
             [
                 "--dns",
@@ -511,6 +513,7 @@ class TestCliE2E(OfflineE2ETestCase):
                 "DIRECT",
                 "--index4",
                 "url:" + self.fixture_url + "/ip/invalid",
+                "url:" + self.fixture_url + "/ip/malformed-v4",
                 "url:" + self.fixture_url + "/ip/v4",
                 "--ipv4",
                 "First.Example.com",
@@ -529,6 +532,7 @@ class TestCliE2E(OfflineE2ETestCase):
         self.assertIn("first.example.com", result.stderr)
         self.assertIn("second.example.com", result.stderr)
         self.assertEqual(len(self.fixture_state.requests_for("/ip/invalid")), 1)
+        self.assertEqual(len(self.fixture_state.requests_for("/ip/malformed-v4")), 1)
         self.assertEqual(len(self.fixture_state.requests_for("/ip/v4")), 1)
         self.assertEqual(len(self.fixture_state.requests_for("/ip/v6")), 1)
 
