@@ -51,15 +51,25 @@ jobs:
     name: Test on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     needs: check-changes
+    defaults:
+      run:
+        shell: bash
     env:
-      # Remote installer from the current repository and commit
-      RAW_URL: ${{ format('https://raw.githubusercontent.com/{0}/{1}/docs/public/install.sh', github.repository, github.sha) }}
+      RAW_URL: http://127.0.0.1:8080/install.sh
     strategy:
       fail-fast: false
       matrix:
         os: ${{ fromJSON(needs.check-changes.outputs.matrix) }}
 
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Serve install script locally
+        run: |
+          python3 -m http.server 8080 --bind 127.0.0.1 --directory docs/public > "$RUNNER_TEMP/installer.log" 2>&1 &
+          echo "INSTALL_SERVER_PID=$!" >> "$GITHUB_ENV"
+          curl -fsS --retry 5 --retry-connrefused --retry-delay 1 "$RAW_URL" | cmp - docs/public/install.sh
       - name: Test install script help
         run: curl -fsSL "$RAW_URL" | sh -s -- --help
       - name: Test with bash (if available)
@@ -83,9 +93,12 @@ jobs:
         run: curl -fsSL "$RAW_URL" | sh -s -- --uninstall
 
       - name: Test install location by wget
-        run: wget -qO - "$RAW_URL" | sh -s -- --install-dir /tmp/ddns
+        run: wget -O - "$RAW_URL" | sh -s -- --install-dir /tmp/ddns
       - name: Check DDNS in custom location
         run: /tmp/ddns/ddns --version
+      - name: Stop install server
+        if: always() && env.INSTALL_SERVER_PID
+        run: kill "$INSTALL_SERVER_PID"
 
   test-with-container:
     name: Test on Container (${{ matrix.container }})
@@ -99,31 +112,35 @@ jobs:
           - debian:latest
           - openwrt/rootfs:latest
 
-    container: ${{ matrix.container }}
-    env:
-      # Remote installer from the current repository and commit
-      RAW_URL: ${{ format('https://raw.githubusercontent.com/{0}/{1}/docs/public/install.sh', github.repository, github.sha) }}
-
     steps:
-      - name: install wget
-        if: matrix.container == 'debian:latest'
-        run: apt-get update && apt-get install -y wget
-      - name: Download install script
-        run: wget "$RAW_URL" && chmod +x install.sh
-
-      - name: Test install script help
-        run: ./install.sh --help
-
-      - name: Test install latest
-        run: ./install.sh
-      - name: Check DDNS
-        run: ddns --version
-      - name: Test uninstall
-        run: ./install.sh --uninstall
-
-      - name: Test install beta with language detection (zh_CN)
-        run: LANG=zh_CN.UTF-8 ./install.sh beta
-      - name: Check DDNS
-        run: ddns --version
-      - name: Test uninstall
-        run: ./install.sh --uninstall
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Test local installer in container
+        env:
+          IMAGE: ${{ matrix.container }}
+        run: |
+          docker run -d --name installer \
+            -v "$PWD/docs/public/install.sh:/srv/install.sh:ro" \
+            python:3-alpine python -m http.server 8080 --bind 127.0.0.1 --directory /srv
+          trap 'docker rm -f installer' EXIT
+          for attempt in {1..5}; do
+            docker exec installer wget -qO /dev/null http://127.0.0.1:8080/install.sh && break
+            if [ "$attempt" = 5 ]; then docker logs installer; exit 1; fi
+            sleep 1
+          done
+          docker run --rm -i --network container:installer --entrypoint sh "$IMAGE" -ex <<'SH'
+          if command -v apt-get >/dev/null; then
+            apt-get update && apt-get install -y wget
+          fi
+          cd /tmp
+          wget http://127.0.0.1:8080/install.sh
+          chmod +x install.sh
+          ./install.sh --help
+          ./install.sh
+          ddns --version
+          ./install.sh --uninstall
+          LANG=zh_CN.UTF-8 ./install.sh beta
+          ddns --version
+          ./install.sh --uninstall
+          SH
