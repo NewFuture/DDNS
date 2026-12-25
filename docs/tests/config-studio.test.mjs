@@ -158,6 +158,23 @@ async function createUnsaved() {
   return page
 }
 
+test('callback object tokens survive import as JSON strings in both formats', async () => {
+  const fields = { id: 'https://example.com/update', ipv4: ['home.example.com'] }
+  for (const token of [{ domain: '__DOMAIN__', value: '__IP__' }, {}]) {
+    const legacy = { dns: 'callback', ...fields, token }
+    const multi = { providers: [{ provider: 'callback', ...fields, token }] }
+    for (const config of [legacy, multi]) {
+      const page = await importApply(config)
+      assert.equal(page.json().providers[0].token, JSON.stringify(token))
+    }
+  }
+  const page = await studio()
+  for (const [dns, token] of [['cloudflare', {}], ['callback', []]]) {
+    await page.input('validationInput', JSON.stringify({ dns, ...fields, token }))
+    assert.ok(page.get('validationErrors').some((error) => error.path === '$.token'))
+  }
+})
+
 test('page-created, unexported JSON edits survive Apply and refresh', async () => {
   const page = await createUnsaved()
   await page.click("selectInspectorTab('validate')")

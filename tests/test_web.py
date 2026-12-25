@@ -327,7 +327,7 @@ class TestDashboardService(unittest.TestCase):
         provider = {"provider": "callback", "id": "http://127.0.0.1/update", "token": token}
         self.mock_load_env_config.return_value = {"token": "environment-token"}
         legacy = {"dns": "callback", "id": provider["id"], "token": token}
-        for document in (legacy, {"providers": [provider]}):
+        for document in (legacy, dict(legacy, dns=" callback "), {"providers": [provider]}):
             validated = self.service.validate(document)
             runtime = self.service._runtime_configs(validated)[0]
             self.assertEqual(json.loads(runtime.token), token)

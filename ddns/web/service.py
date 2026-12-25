@@ -198,6 +198,8 @@ def _global_from_flat(source):
 def _provider_from_flat(source, exclude_keys=None):
     # type: (dict, object) -> dict
     name = source.get("provider", source.get("dns", ""))
+    if isinstance(name, string_types):
+        name = name.strip()
     flat_source = _flatten_single_config(source, preserve_keys=["extra", "http"], provider=name)
     excluded = set(exclude_keys or ())
     provider = {"provider": name}
