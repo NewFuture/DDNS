@@ -322,6 +322,21 @@ class TestDashboardService(unittest.TestCase):
         self.assertEqual(runtime.token, "environment-token")
         self.assertEqual(runtime.ipv4, ["environment.example.com"])
 
+    def test_callback_object_token_survives_legacy_and_provider_documents(self):
+        token = {"api_key": "callback-test-secret", "value": "__IP__"}
+        provider = {"provider": "callback", "id": "http://127.0.0.1/update", "token": token}
+        self.mock_load_env_config.return_value = {"token": "environment-token"}
+        legacy = {"dns": "callback", "id": provider["id"], "token": token}
+        for document in (legacy, {"providers": [provider]}):
+            validated = self.service.validate(document)
+            runtime = self.service._runtime_configs(validated)[0]
+            self.assertEqual(json.loads(runtime.token), token)
+            self.assertEqual(runtime.extra, {})
+
+        provider["provider"] = "cloudflare"
+        with self.assertRaises(ConfigValidationError):
+            self.service.validate({"providers": [provider]})
+
     def test_omitted_global_fields_continue_to_inherit_environment(self):
         """Do not materialize defaults that would override environment values."""
         config = {"providers": [{"provider": "debug", "ipv4": ["home.example.com"]}]}

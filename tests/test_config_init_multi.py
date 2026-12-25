@@ -40,6 +40,31 @@ class TestMultiConfig(unittest.TestCase):
         self.assertEqual(result["id"], "test@example.com")
         self.assertEqual(result["token"], "secret123")
 
+    def test_object_token_uses_effective_provider(self):
+        path = os.path.join(self.temp_dir, "callback.json")
+        token = {"value": "__IP__"}
+        for document, cli, env, callback in (
+            ({"token": token}, ["--dns", "callback"], "cloudflare", True),
+            ({"token": token}, [], "callback", True),
+            ({"dns": "Callback", "token": token}, [], "cloudflare", True),
+            ({"dns": "webhook", "token": token}, [], "cloudflare", True),
+            ({"dns": "callback", "token": token}, ["--dns", "cloudflare"], "callback", False),
+            ({"providers": [{"provider": "http"}], "token": token}, [], "cloudflare", True),
+            ({"providers": [{"provider": "callback", "token": token}]}, ["--dns", "cloudflare"], "callback", False),
+            ({"providers": [{"provider": "cloudflare", "token": token}]}, ["--dns", "callback"], "cloudflare", True),
+        ):
+            with open(path, "w") as f:
+                json.dump(document, f)
+            sys.argv = ["ddns", "-c", path] + cli
+            with patch("ddns.config.load_env_config", return_value={"dns": env, "token": "fallback"}):
+                config = load_configs("test", "1.0", "2023-01-01")[0]
+            if callback:
+                self.assertEqual(json.loads(config.token), token)
+                self.assertNotIn("token_value", config.extra)
+            else:
+                self.assertEqual(config.token, "fallback")
+                self.assertEqual(config.extra["token_value"], "__IP__")
+
     def test_cli_multiple_configs(self):
         """Test CLI support for multiple config files"""
         # Create two config files

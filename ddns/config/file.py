@@ -7,6 +7,7 @@ Configuration file loader for DDNS. supports both JSON and AST parsing.
 from ast import literal_eval
 from json import loads as json_decode, dumps as json_encode
 from sys import stderr, stdout
+from ..provider import CallbackProvider, get_provider_class
 from ..util.comment import remove_comment
 from ..util.http import request
 from ..util.fileio import read_file, write_file
@@ -14,13 +15,13 @@ from ..util.fileio import read_file, write_file
 DEFAULT_CONFIG_PATHS = ("config.json", "~/.ddns/config.json", "~/.ddns.json", "/etc/ddns/config.json", "/etc/ddns.json")
 
 
-def _process_multi_providers(config):
-    # type: (dict) -> list[dict]
+def _process_multi_providers(config, cli_dns=None):
+    # type: (dict, str | None) -> list[dict]
     """Process v4.1 providers format and return list of configs."""
     result = []
 
     # 提取全局配置（除providers之外的所有配置）
-    global_config = _flatten_single_config(config, exclude_keys=["providers"], preserve_keys=["extra", "http"])
+    global_config = _flatten_single_config(config, exclude_keys=["providers"], preserve_keys=["extra", "http", "token"])
 
     # 检查providers和dns字段不能同时使用
     if global_config.get("dns"):
@@ -34,16 +35,22 @@ def _process_multi_providers(config):
             stderr.write("Error: Each provider must have a 'provider' field!\n")
             raise ValueError("provider missing provider field")
 
-        flat_config = global_config.copy()  # 从全局配置开始
-        provider_flat = _flatten_single_config(provider_config, exclude_keys=["provider"], preserve_keys=["extra"])
-        flat_config["dns"] = provider_config.get("provider")
-        flat_config.update(provider_flat)
+        provider = cli_dns or provider_config.get("dns", provider_config["provider"])
+        flat_config = global_config.copy()
+        if isinstance(flat_config.get("token"), dict):
+            flat_config.update(_flatten_single_config({"token": flat_config.pop("token")}, provider=provider))
+        flat_config["dns"] = provider_config["provider"]
+        flat_config.update(
+            _flatten_single_config(
+                provider_config, exclude_keys=["provider"], preserve_keys=["extra"], provider=provider
+            )
+        )
         result.append(flat_config)
     return result
 
 
-def _flatten_single_config(config, exclude_keys=None, preserve_keys=None):
-    # type: (dict, list[str]|None, list[str]|None) -> dict
+def _flatten_single_config(config, exclude_keys=None, preserve_keys=None, provider=None):
+    # type: (dict, list[str] | None, list[str] | None, str | None) -> dict
     """
     Flatten a single config object with optional key exclusion and preservation.
 
@@ -51,19 +58,17 @@ def _flatten_single_config(config, exclude_keys=None, preserve_keys=None):
         config: Configuration dictionary to flatten
         exclude_keys: Keys to completely exclude from result
         preserve_keys: Keys to keep as nested dicts without flattening
+        provider: Effective provider after CLI and environment selection
     """
-    if exclude_keys is None:
-        exclude_keys = []
-    if preserve_keys is None:
-        preserve_keys = []
+    exclude_keys = exclude_keys or []
+    preserve_keys = preserve_keys or []
     flat_config = {}
     for k, v in config.items():
         if k in exclude_keys:
             continue
-        if k in preserve_keys:
-            # Keep as-is without flattening
-            flat_config[k] = v
-        elif isinstance(v, dict):
+        if k == "token" and isinstance(v, dict) and provider and get_provider_class(provider) is CallbackProvider:
+            flat_config[k] = json_encode(v)
+        elif isinstance(v, dict) and k not in preserve_keys:
             for subk, subv in v.items():
                 flat_config["{}_{}".format(k, subk)] = subv
         else:
@@ -71,8 +76,8 @@ def _flatten_single_config(config, exclude_keys=None, preserve_keys=None):
     return flat_config
 
 
-def load_config(config_path, proxy=None, ssl="auto", raw=False, timeout=None):
-    # type: (str, list[str] | None, bool | str, bool, float | None) -> dict|list[dict]
+def load_config(config_path, proxy=None, ssl="auto", raw=False, timeout=None, cli_dns=None, env_dns=None):
+    # type: (str, list[str] | None, bool | str, bool, float | None, str | None, str | None) -> dict|list[dict]
     """
     加载配置文件并返回配置字典或配置字典数组。
     支持本地文件和远程HTTP(S) URL。
@@ -85,6 +90,8 @@ def load_config(config_path, proxy=None, ssl="auto", raw=False, timeout=None):
         ssl (bool | str): SSL验证配置，仅用于HTTPS请求
         raw (bool): 返回解析后的原始结构，不展开多服务商配置
         timeout (float | None): 远程配置单次请求的超时秒数
+        cli_dns (str | None): Provider override from the CLI
+        env_dns (str | None): Provider fallback from the environment
 
     Returns:
         dict|list[dict]: 配置字典或配置字典数组
@@ -137,9 +144,9 @@ def load_config(config_path, proxy=None, ssl="auto", raw=False, timeout=None):
 
     # 处理配置格式：v4.1 providers格式或单个对象
     if "providers" in config and isinstance(config["providers"], list):
-        return _process_multi_providers(config)
-    else:
-        return _flatten_single_config(config, preserve_keys=["extra", "http"])
+        return _process_multi_providers(config, cli_dns)
+    provider = cli_dns or config.get("dns", env_dns)
+    return _flatten_single_config(config, preserve_keys=["extra", "http"], provider=provider)
 
 
 def save_config(config_path, config):

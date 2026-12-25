@@ -157,6 +157,18 @@ class TestAllConfigFormatsIntegration(unittest.TestCase):
         self.assertEqual(loaded["dns"], "debug")
         self.assertEqual(loaded["token"], "test")
 
+    def test_object_token_schema_is_restricted_to_callback(self):
+        schema_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "schema", "v4.1.json")
+        with open(schema_path, "rb") as schema_file:
+            schema = json.load(schema_file)
+
+        provider_schema = schema["properties"]["providers"]["items"]
+        for definition, provider_key in ((schema, "dns"), (provider_schema, "provider")):
+            self.assertEqual(definition["properties"]["token"]["type"], ["string", "object"])
+            self.assertEqual(definition["if"], {"required": ["token"], "properties": {"token": {"type": "object"}}})
+            self.assertEqual(definition["then"]["properties"][provider_key], {"const": "callback"})
+        self.assertEqual(schema["then"]["required"], ["dns"])
+
     def test_cache_max_age_schema_definitions(self):
         """Test root and provider cache_max_age schema definitions."""
         schema_path = os.path.join(os.path.dirname(os.path.dirname(__file__)), "schema", "v4.1.json")

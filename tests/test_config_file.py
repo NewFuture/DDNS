@@ -14,6 +14,7 @@ import json
 import io
 import sys
 from ddns.config.file import load_config, save_config
+from ddns.config import Config
 
 # Python 2/3 compatibility
 if sys.version_info[0] >= 3:
@@ -84,6 +85,39 @@ class TestConfigFile(unittest.TestCase):
         config = load_config(file_path, raw=True)
 
         self.assertEqual(config, document)
+
+    def test_callback_object_token_preserves_body_and_precedence(self):
+        for token in ({"api_key": "test_key", "domain": "__DOMAIN__", "value": "__IP__"}, {}):
+            document = {"dns": "callback", "token": token, "extra": {"custom": "value"}}
+            file_path = self.create_test_file("callback.json", document)
+            loaded = load_config(file_path)
+            config = Config(json_config=loaded, env_config={"token": "environment-token"})
+
+            self.assertEqual(json.loads(config.token), token)
+            self.assertEqual(config.extra, {"custom": "value"})
+            self.assertEqual(load_config(file_path, raw=True), document)
+            self.assertEqual(Config(cli_config={"token": "override"}, json_config=loaded).token, "override")
+
+    def test_callback_provider_object_overrides_global_token(self):
+        token = {"domain": "__DOMAIN__", "value": "__IP__"}
+        document = {"token": "global-token", "providers": [{"provider": "callback", "token": token}]}
+        file_path = self.create_test_file("providers.json", document)
+        config = Config(json_config=load_config(file_path)[0], env_config={"token": "environment-token"})
+
+        self.assertEqual(json.loads(config.token), token)
+        self.assertEqual(config.extra, {})
+
+    def test_inherited_object_token_is_normalized_only_for_callback(self):
+        token = {"domain": "__DOMAIN__"}
+        document = {"token": token, "providers": [{"provider": "callback"}, {"provider": "cloudflare"}]}
+        file_path = self.create_test_file("inherited.json", document)
+        loaded = load_config(file_path)
+
+        self.assertEqual(json.loads(loaded[0]["token"]), token)
+        self.assertNotIn("token_domain", loaded[0])
+        self.assertNotIn("token", loaded[1])
+        self.assertEqual(loaded[1]["token_domain"], "__DOMAIN__")
+        self.assertEqual(Config(json_config=loaded[1], env_config={"token": "fallback"}).token, "fallback")
 
     def test_load_config_ast_parsing(self):
         """Test loading valid AST (Python dict) configuration"""

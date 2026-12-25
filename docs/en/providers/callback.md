@@ -9,8 +9,7 @@ Return to [All Providers](/en/providers/) to see more options
 | Parameter | Description | Required | Example |
 |-----------|-------------|----------|---------|
 | `id` | Callback URL address with variable substitution support | ✅ | `https://api.example.com/ddns?domain=__DOMAIN__&ip=__IP__` |
-| `token` | POST request parameters (JSON object or JSON string), empty for GET requests | Optional | `{"api_key": "your_key"}` or `"{\"api_key\": \"your_key\"}"` |
-| `endpoint` | Optional API endpoint address, will not participate in variable substitution | Optional | `https://api.example.com/ddns` |
+| `token` | POST request body (JSON object or JSON object string); omitted or blank for GET | Optional | `{"api_key": "your_key"}` or `"{\"api_key\": \"your_key\"}"` |
 | `dns` | Fixed value `"callback"`, indicates using callback method | ✅ | `"callback"` |
 
 ## Complete Configuration Example
@@ -19,12 +18,11 @@ Return to [All Providers](/en/providers/) to see more options
 {
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
-    "endpoint": "https://api.example.com", // endpoint can be merged with id parameter
-    "id": "/ddns?domain=__DOMAIN__&ip=__IP__", // endpoint and id cannot both be empty
+    "id": "https://api.example.com/ddns?domain=__DOMAIN__&ip=__IP__", // full callback URL; endpoint is not supported
     "token": "", // empty string means using GET request, with value uses POST request
     "index4": ["url:http://api.ipify.org", "public"],
     "index6": "public",
-    "ipv4": "ddns.newfuture.cc",
+    "ipv4": ["ddns.newfuture.cc"],
     "ipv6": ["ddns.newfuture.cc", "ipv6.ddns.newfuture.cc"]
 }
 ```
@@ -46,8 +44,12 @@ Return to [All Providers](/en/providers/) to see more options
 
 | Method | Condition | Description |
 |--------|-----------|-------------|
-| GET | token is empty | Use URL query parameters |
-| POST | token is not empty | Use JSON request body |
+| GET | token is omitted or an empty string | Use URL query parameters |
+| POST | token is a JSON object or JSON object string | Use JSON request body; `{}` or `"{}"` sends `{}` |
+
+Object tokens are supported only for callback. They take precedence over inherited and environment tokens; CLI `--token` still takes precedence over the file.
+Object fields do not become implicit `token_<key>` URL variables. Use explicit `extra` fields for custom substitution.
+The full callback URL must be in `id`; do not set `endpoint`. POST request bodies are omitted from debug logs to protect their contents.
 
 ### HTTP Responses and Caching
 
@@ -62,8 +64,9 @@ Callback does not interpret custom business errors in an HTTP 200 response body.
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
     "id": "https://api.example.com/update?domain=__DOMAIN__&ip=__IP__&type=__RECORDTYPE__",
+    "token": "",
     "index4": ["url:http://api.ipify.org", "public"],
-    "ipv4": "ddns.newfuture.cc"
+    "ipv4": ["ddns.newfuture.cc"]
 }
 ```
 
@@ -77,14 +80,14 @@ GET https://api.example.com/update?domain=ddns.newfuture.cc&ip=192.168.1.100&typ
 {
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
-    "endpoint": "https://api.example.com",
+    "id": "https://api.example.com",
     "token": {
         "api_key": "your_secret_key",
         "domain": "__DOMAIN__",
         "value": "__IP__"
     },
     "index4": ["url:http://api.ipify.org", "public"],
-    "ipv4": "ddns.newfuture.cc"
+    "ipv4": ["ddns.newfuture.cc"]
 }
 ```
 
@@ -101,7 +104,7 @@ Content-Type: application/json
 
 ## Variable Substitution
 
-Callback Provider supports the following built-in variables that are automatically replaced during requests:
+Callback Provider supports the following built-in variables in the URL and top-level string values of the JSON body. Nested objects and arrays are sent unchanged:
 
 | Variable | Description | Example Value |
 |----------|-------------|---------------|
@@ -120,8 +123,7 @@ Send DDNS update notifications to custom webhooks:
 
 ```jsonc
 {
-    "endpoint": "https://hooks.example.com",
-    "id": "/webhook",
+    "id": "https://hooks.example.com/webhook",
     "token": {
         "event": "ddns_update",
         "domain": "__DOMAIN__",
@@ -136,12 +138,12 @@ Send DDNS update notifications to custom webhooks:
 
 ### 2. Using String Format Token
 
-When you need to dynamically construct complex JSON strings:
+The JSON string form is equivalent to the object form:
 
 ```jsonc
 {
     "id": "https://api.example.com/ddns",
-    "token": "{\"auth\": \"your_key\", \"record\": {\"name\": \"__DOMAIN__\", \"value\": \"__IP__\", \"type\": \"__RECORDTYPE__\"}}",
+    "token": "{\"auth\": \"your_key\", \"name\": \"__DOMAIN__\", \"value\": \"__IP__\", \"type\": \"__RECORDTYPE__\"}",
     "dns": "callback"
 }
 ```

@@ -106,9 +106,12 @@
             "description": "DNS服务API认证的ID或者邮箱"
           },
           "token": {
-            "type": "string",
+            "type": [
+              "string",
+              "object"
+            ],
             "title": "API Token",
-            "description": "DNS服务商的访问Token或者Key"
+            "description": "DNS服务商的访问Token或者Key；callback 支持 JSON 对象请求体"
           },
           "endpoint": {
             "type": [
@@ -294,6 +297,23 @@
         "required": [
           "provider"
         ],
+        "if": {
+          "required": [
+            "token"
+          ],
+          "properties": {
+            "token": {
+              "type": "object"
+            }
+          }
+        },
+        "then": {
+          "properties": {
+            "provider": {
+              "const": "callback"
+            }
+          }
+        },
         "not": {
           "anyOf": [
             {
@@ -322,9 +342,12 @@
     },
     "token": {
       "$id": "/properties/token",
-      "type": "string",
+      "type": [
+        "string",
+        "object"
+      ],
       "title": "API Token",
-      "description": "DNS服务商的访问Token或者Key"
+      "description": "DNS服务商的访问Token或者Key；callback 支持 JSON 对象请求体"
     },
     "endpoint": {
       "$id": "/properties/endpoint",
@@ -646,6 +669,26 @@
           "tags": ["production", "ddns"]
         }
       ]
+    }
+  },
+  "if": {
+    "required": [
+      "token"
+    ],
+    "properties": {
+      "token": {
+        "type": "object"
+      }
+    }
+  },
+  "then": {
+    "required": [
+      "dns"
+    ],
+    "properties": {
+      "dns": {
+        "const": "callback"
+      }
     }
   },
   "not": {

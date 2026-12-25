@@ -20,7 +20,7 @@ from ..config.config import Config, split_array_string
 from ..config.env import load_config as load_env_config
 from ..config.file import DEFAULT_CONFIG_PATHS, _flatten_single_config, _process_multi_providers
 from ..http_config import HttpConfigError, normalize_http_settings
-from ..provider import get_provider_class
+from ..provider import CallbackProvider, get_provider_class
 from ..util.comment import remove_comment
 from ..util.fileio import read_file
 from .scheduler import WebScheduler
@@ -197,9 +197,10 @@ def _global_from_flat(source):
 
 def _provider_from_flat(source, exclude_keys=None):
     # type: (dict, object) -> dict
-    flat_source = _flatten_single_config(source, preserve_keys=["extra", "http"])
+    name = source.get("provider", source.get("dns", ""))
+    flat_source = _flatten_single_config(source, preserve_keys=["extra", "http"], provider=name)
     excluded = set(exclude_keys or ())
-    provider = {"provider": flat_source.get("provider", flat_source.get("dns", ""))}
+    provider = {"provider": name}
     for key in PROVIDER_FIELDS:
         if key in flat_source and key != "extra" and key not in excluded:
             provider[key] = copy.deepcopy(flat_source[key])
@@ -632,6 +633,8 @@ def validate_document(document, fallback_provider=None):  # noqa: C901
         if provider_class is None:
             raise ConfigValidationError("Unsupported DNS provider: {}.".format(provider_name))
         provider["provider"] = provider_name
+        if provider_class is CallbackProvider and isinstance(provider.get("token"), dict):
+            provider["token"] = json.dumps(provider["token"])
         _validate_inherited_fields(provider, "Provider {}".format(index + 1))
         validated_providers.append(provider)
 
