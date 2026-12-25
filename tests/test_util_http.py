@@ -6,7 +6,7 @@ Test ddns.util.http module
 """
 
 from __future__ import unicode_literals
-from __init__ import TEST_HTTP_TIMEOUT, is_network_error, patch, unittest, sys
+from __init__ import MagicMock, TEST_HTTP_TIMEOUT, is_network_error, patch, unittest, sys
 import errno
 import json
 import random
@@ -536,6 +536,75 @@ class TestSendHttpRequest(unittest.TestCase):
         # 如果所有端点都失败，跳过测试
         error_info = " - Last error: {}".format(str(last_exception)) if last_exception else ""
         self.skipTest("All network endpoints unavailable for POST redirect test{}".format(error_info))
+
+
+class TestEmbeddedAuthUrlParsing(unittest.TestCase):
+    """测试 URL 嵌入式基本认证解析仅作用于 authority 部分"""
+
+    def _run_request(self, url, mock_request, mock_build_opener):
+        from ddns.util.http import request
+
+        mock_response = MagicMock()
+        mock_response.getcode.return_value = 200
+        mock_response.info.return_value = {}
+        mock_response.read.return_value = b"{}"
+        mock_response.msg = "OK"
+
+        mock_opener = MagicMock()
+        mock_opener.open.return_value = mock_response
+        mock_build_opener.return_value = mock_opener
+
+        request("GET", url, retries=0)
+        sent_url = mock_request.call_args[0][0]
+        handlers = mock_build_opener.call_args[0]
+        return sent_url, handlers
+
+    @patch("ddns.util.http.build_opener")
+    @patch("ddns.util.http.Request")
+    def test_non_auth_urls_with_port_and_at_sign_are_preserved(self, mock_request, mock_build_opener):
+        """包含端口以及路径/查询/片段中 @ 符号的 URL 不应被误判为内嵌认证"""
+        from ddns.util.http import HTTPBasicAuthHandler
+
+        urls = [
+            "https://example.com:8443/webhook?email=user@test.com",
+            "https://example.com:8080/users/@admin",
+            "https://example.com:8443?email=user@test.com",
+            "https://example.com:8443#user@test.com",
+        ]
+        for url in urls:
+            mock_request.reset_mock()
+            mock_build_opener.reset_mock()
+            sent_url, handlers = self._run_request(url, mock_request, mock_build_opener)
+            self.assertEqual(sent_url, url)
+            auth_handlers = [h for h in handlers if isinstance(h, HTTPBasicAuthHandler)]
+            self.assertEqual(auth_handlers, [], "Unexpected auth handler for {}".format(url))
+
+    @patch("ddns.util.http.build_opener")
+    @patch("ddns.util.http.Request")
+    def test_valid_embedded_auth_with_at_sign_in_path_or_query(self, mock_request, mock_build_opener):
+        """有效的内嵌认证应仅剥离 authority 中的凭据并保留后续 @"""
+        from ddns.util.http import HTTPBasicAuthHandler
+
+        cases = [
+            (
+                "https://user:pass@example.com:8443/webhook?email=a@b.com",
+                "https://example.com:8443/webhook?email=a@b.com",
+                ("user", "pass"),
+            ),
+            (
+                "https://test%40email.com:p%40ss%20w0rd@example.com/hook?ref=x@y",
+                "https://example.com/hook?ref=x@y",
+                ("test@email.com", "p@ss w0rd"),
+            ),
+        ]
+        for url, expected_url, expected_creds in cases:
+            mock_request.reset_mock()
+            mock_build_opener.reset_mock()
+            sent_url, handlers = self._run_request(url, mock_request, mock_build_opener)
+            self.assertEqual(sent_url, expected_url)
+            auth_handlers = [h for h in handlers if isinstance(h, HTTPBasicAuthHandler)]
+            self.assertEqual(len(auth_handlers), 1)
+            self.assertEqual(auth_handlers[0].passwd.find_user_password(None, expected_url), expected_creds)
 
 
 if __name__ == "__main__":

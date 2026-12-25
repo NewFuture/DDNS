@@ -47,7 +47,7 @@ __all__ = ["request", "HttpResponse", "quote", "urlencode", "USER_AGENT"]
 USER_AGENT = "DDNS/{} (ddns@newfuture.cc)".format(__version__ if __version__ != "${BUILD_VERSION}" else "dev")
 
 logger = getLogger().getChild("http")
-_AUTH_URL_RE = compile(r"^(https?://)([^:/?#]+):([^@]+)@(.+)$")
+_AUTH_URL_RE = compile(r"^(https?://)([^:/?#]+):([^/?#]+)@([^/?#].*)$")
 
 
 def _proxy_handler(proxy):
