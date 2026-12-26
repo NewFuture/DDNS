@@ -72,12 +72,12 @@ def _setup_logging(cli_config, env_config, all_json_configs):
     return logging.getLogger().getChild("config")  # type: logging.Logger
 
 
-def _load_json_configs(config_paths, proxy, ssl):
-    # type: (list[str], list[str], str) -> list[dict]
+def _load_json_configs(config_paths, proxy, ssl, cli_dns, env_dns):
+    # type: (list[str], list[str], str, str | None, str | None) -> list[dict]
     """Load all JSON configurations from config paths."""
     all_json_configs = []
     for config_path in config_paths:
-        json_configs = load_file_config(config_path, proxy=proxy, ssl=ssl)
+        json_configs = load_file_config(config_path, proxy=proxy, ssl=ssl, cli_dns=cli_dns, env_dns=env_dns)
         if isinstance(json_configs, list):
             all_json_configs.extend(json_configs)
         else:
@@ -134,7 +134,9 @@ Copyright (c) NewFuture (MIT License)
     ssl_settings = cli_config.get("ssl", env_config.get("ssl", "auto"))
 
     # 加载所有配置文件
-    all_json_configs = _load_json_configs(config_paths, proxy_settings, ssl_settings)
+    all_json_configs = _load_json_configs(
+        config_paths, proxy_settings, ssl_settings, cli_config.get("dns"), env_config.get("dns")
+    )
 
     # 为每个JSON配置创建Config对象
     configs = [

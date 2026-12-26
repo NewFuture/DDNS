@@ -8,7 +8,7 @@ Custom Callback API
 
 from ._base import TYPE_JSON, SimpleProvider
 from time import time
-from json import loads as jsondecode
+from json import loads as jsondecode, dumps as jsonencode
 
 
 class CallbackProvider(SimpleProvider):
@@ -21,6 +21,8 @@ class CallbackProvider(SimpleProvider):
     content_type = TYPE_JSON
     decode_response = False  # Callback response is not JSON, it's a custom response
     _require_http_success = True
+    # Substitution changes the template, so whole-token masking cannot redact the body.
+    _log_request_body = False
 
     def set_record(self, domain, value, record_type="A", ttl=None, line=None, **extra):
         """
@@ -46,10 +48,12 @@ class CallbackProvider(SimpleProvider):
             # 如果有 token，使用 POST 方法
             method = "POST"
             # POST 方式，token 作为 POST 参数
-            params = token if isinstance(token, dict) else jsondecode(token)
+            params = jsondecode(token)
             for k, v in params.items():
                 if hasattr(v, "replace"):  # 判断是否支持字符串替换, 兼容py2,py3
                     params[k] = self._replace_vars(v, extra)
+            if not params:
+                params = "{}"
 
         try:
             res = self._http(method, url, body=params)
@@ -74,6 +78,8 @@ class CallbackProvider(SimpleProvider):
 
     def _validate(self):
         # CallbackProvider uses id as URL, not as regular ID
+        if isinstance(self.token, dict):
+            self.token = jsonencode(self.token)
         if self.endpoint or (not self.id or "://" not in self.id):
             # 如果 endpoint 已经设置，或者 id 不是有效的 URL，则抛出异常
             self.logger.critical("endpoint [%s] or id [%s] 必须是有效的URL", self.endpoint, self.id)

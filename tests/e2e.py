@@ -563,6 +563,32 @@ class TestCliE2E(OfflineE2ETestCase):
         )
         self.assertNotIn("file.example.com", requests[0]["body"])
 
+    def test_callback_object_and_string_tokens_send_json(self):
+        template = {"api_key": "callback-test-secret", "domain": "__DOMAIN__", "value": "__IP__"}
+        for index, token in enumerate((template, json.dumps(template), {}, "{}", template)):
+            path = "/callback/object-{}".format(index)
+            config = self._callback_config(path, ["a.example.com"], token=token)
+            if index == 4:
+                provider = dict(config)
+                provider["provider"] = provider.pop("dns")
+                config = {"providers": [provider]}
+            config_path = self._write_config("object-{}.json".format(index), config)
+
+            result = self._run(["-c", config_path, "--debug"])
+
+            self.assert_process_success(result)
+            requests = self.fixture_state.requests_for(path)
+            self.assertEqual(len(requests), 1)
+            request = requests[0]
+            self.assertEqual(request["method"], "POST")
+            headers = {key.lower(): value for key, value in request["headers"].items()}
+            self.assertEqual(headers["content-type"], "application/json")
+            expected = {"api_key": "callback-test-secret", "domain": "a.example.com", "value": TEST_IPV4}
+            self.assertEqual(json.loads(request["body"]), {} if index in (2, 3) else expected)
+            if index in (2, 3):
+                self.assertEqual(request["body"], "{}")
+            self.assertNotIn("callback-test-secret", result.stdout + result.stderr)
+
     def test_environment_configuration_with_cli_override(self):
         """Load a callback entirely from DDNS_* variables and override its domain."""
         callback_path = "/callback/environment"

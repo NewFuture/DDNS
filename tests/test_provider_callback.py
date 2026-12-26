@@ -44,6 +44,35 @@ class TestCallbackProvider(BaseProviderTestCase):
         provider = CallbackProvider(self.id, token)
         self.assertEqual(provider.token, token)
 
+    @patch("ddns.provider._base.request", return_value=HttpResponse(200, "OK", {}, "ok"))
+    def test_object_token_reuses_template_without_logging_body(self, mock_request):
+        token = {"api_key": "callback-test-secret", "domain": "__DOMAIN__", "value": "__IP__"}
+        provider = CallbackProvider(self.id, token)  # type: ignore
+        self.mock_logger(provider)
+        for domain, address in (("a.example.com", "192.0.2.9"), ("b.example.com", "192.0.2.10")):
+            self.assertTrue(provider.set_record(domain, address))
+            args, kwargs = mock_request.call_args
+            self.assertEqual(args[0], "POST")
+            self.assertEqual(
+                json.loads(args[2]), {"api_key": "callback-test-secret", "domain": domain, "value": address}
+            )
+            self.assertEqual(kwargs["headers"]["content-type"], "application/json")
+
+        self.assertEqual(json.loads(provider.token), token)
+        self.assertEqual(token["domain"], "__DOMAIN__")
+        self.assertNotIn("callback-test-secret", str(provider.logger.mock_calls))
+        self.assertFalse(any(call[0][0] == "body:\n%s" for call in provider.logger.debug.call_args_list))
+
+    @patch("ddns.provider._base.request", return_value=HttpResponse(200, "OK", {}, "ok"))
+    def test_empty_object_token_sends_json_body(self, mock_request):
+        for token in ({}, "{}"):
+            provider = CallbackProvider(self.id, token)  # type: ignore
+            self.assertTrue(provider.set_record("a.example.com", "192.0.2.9"))
+            args, kwargs = mock_request.call_args
+            self.assertEqual(args[0], "POST")
+            self.assertEqual(args[2], "{}")
+            self.assertEqual(kwargs["headers"]["content-type"], "application/json")
+
     def test_validate_success(self):
         """Test _validate method with valid configuration"""
         provider = CallbackProvider(self.id, self.token)

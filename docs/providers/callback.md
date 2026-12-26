@@ -8,9 +8,8 @@ Callback Provider 是一个通用的自定义回调接口，允许您将 DDNS �
 
 | 参数 | 说明 | 必填 | 示例 |
 |------|------|------|------|
-| `id` | 回调URL地址，支持变量替换 | - | `https://api.example.com/ddns?domain=__DOMAIN__&ip=__IP__` |
-| `token` | POST 请求参数（JSON对象或JSON字符串），为空时使用GET请求 | 可选 | `{"api_key": "your_key"}` 或 `"{\"api_key\": \"your_key\"}"` |
-| `endpoint` | 可选，API端点地址，不会参与变量替换 | - | `https://api.example.com/ddns` |
+| `id` | 完整回调URL地址，支持变量替换 | ✅ | `https://api.example.com/ddns?domain=__DOMAIN__&ip=__IP__` |
+| `token` | POST 请求体（JSON对象或JSON对象字符串），省略或空字符串时使用GET请求 | 可选 | `{"api_key": "your_key"}` 或 `"{\"api_key\": \"your_key\"}"` |
 | `dns` | 固定值 `"callback"`，表示使用回调方式 | ✅ | `"callback"` |
 
 ## 完整配置示例
@@ -19,12 +18,11 @@ Callback Provider 是一个通用的自定义回调接口，允许您将 DDNS �
 {
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
-    "endpoint": "https://api.example.com", // endpoint 可以和 Id 参数合并
-    "id": "/ddns?domain=__DOMAIN__&ip=__IP__", //  endpoint 可以和 Id 不能同时为空
+    "id": "https://api.example.com/ddns?domain=__DOMAIN__&ip=__IP__", // 完整回调 URL，不支持 endpoint
     "token": "", // 空字符串表示使用 GET 请求， 有值时使用 POST 请求
     "index4": ["url:http://api.ipify.org", "public"],
     "index6": "public",
-    "ipv4": "ddns.newfuture.cc",
+    "ipv4": ["ddns.newfuture.cc"],
     "ipv6": ["ddns.newfuture.cc", "ipv6.ddns.newfuture.cc"]
 }
 ```
@@ -46,8 +44,12 @@ Callback Provider 是一个通用的自定义回调接口，允许您将 DDNS �
 
 | 方法 | 条件       | 描述               |
 |------|------------|--------------------|
-| GET  | token 为空 | 使用 URL 查询参数  |
-| POST | token 非空 | 使用 JSON 请求体   |
+| GET  | token 省略或为空字符串 | 使用 URL 查询参数 |
+| POST | token 为 JSON 对象或 JSON 对象字符串 | 使用 JSON 请求体；`{}` 或 `"{}"` 发送 `{}` |
+
+对象 token 仅适用于 callback，会覆盖继承配置和环境变量中的 token；CLI `--token` 仍优先于配置文件。
+对象字段不会生成隐式的 `token_<key>` URL 替换变量；自定义替换项请通过显式 `extra` 字段提供。
+完整回调 URL 必须放在 `id` 中，不要设置 `endpoint`。为保护请求体内容，调试日志不记录 POST 请求体。
 
 ### HTTP 响应与缓存
 
@@ -62,8 +64,9 @@ Callback 不解析 HTTP 200 响应体中的自定义业务错误；如需报告�
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
     "id": "https://api.example.com/update?domain=__DOMAIN__&ip=__IP__&type=__RECORDTYPE__",
+    "token": "",
     "index4": ["url:http://api.ipify.org", "public"],
-    "ipv4": "ddns.newfuture.cc",
+    "ipv4": ["ddns.newfuture.cc"]
 }
 ```
 
@@ -77,14 +80,14 @@ GET https://api.example.com/update?domain=ddns.newfuture.cc&ip=192.168.1.100&typ
 {
     "$schema": "https://ddns.newfuture.cc/schema/v4.1.json",
     "dns": "callback",
-    "endpoint": "https://api.example.com",
+    "id": "https://api.example.com",
     "token": {
         "api_key": "your_secret_key",
         "domain": "__DOMAIN__",
         "value": "__IP__"
     },
     "index4": ["url:http://api.ipify.org", "public"],
-    "ipv4": "ddns.newfuture.cc",
+    "ipv4": ["ddns.newfuture.cc"]
 }
 ```
 
@@ -95,13 +98,13 @@ Content-Type: application/json
 {
   "api_key": "your_secret_key",
   "domain": "ddns.newfuture.cc",
-  "value": "192.168.1.100",
+  "value": "192.168.1.100"
 }
 ```
 
 ## 变量替换
 
-Callback Provider 支持以下内置变量，在请求时会自动替换：
+Callback Provider 支持以下内置变量，在 URL 和 JSON 请求体的顶层字符串值中自动替换。嵌套对象和数组保持原样发送：
 
 | 变量 | 说明 | 示例值 |
 |------|------|--------|
@@ -120,8 +123,7 @@ Callback Provider 支持以下内置变量，在请求时会自动替换：
 
 ```jsonc
 {
-    "endpoint": "https://hooks.example.com",
-    "id":"/webhook",
+    "id": "https://hooks.example.com/webhook",
     "token": {
         "event": "ddns_update",
         "domain": "__DOMAIN__",
@@ -136,12 +138,12 @@ Callback Provider 支持以下内置变量，在请求时会自动替换：
 
 ### 2. 使用字符串格式的 token
 
-当需要动态构造复杂的 JSON 字符串时：
+JSON 字符串格式与对象格式等价：
 
 ```jsonc
 {
     "id": "https://api.example.com/ddns",
-    "token": "{\"auth\": \"your_key\", \"record\": {\"name\": \"__DOMAIN__\", \"value\": \"__IP__\", \"type\": \"__RECORDTYPE__\"}}",
+    "token": "{\"auth\": \"your_key\", \"name\": \"__DOMAIN__\", \"value\": \"__IP__\", \"type\": \"__RECORDTYPE__\"}",
     "dns": "callback"
 }
 ```

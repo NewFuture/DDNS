@@ -104,6 +104,7 @@ class SimpleProvider(object):
     decode_response = True  # type: bool
     # Opt in only when the provider cannot interpret non-2xx responses as normal API results.
     _require_http_success = False  # type: bool
+    _log_request_body = True  # type: bool
     # Description
     remark = "Managed by [DDNS](https://ddns.newfuture.cc)"
 
@@ -229,7 +230,8 @@ class SimpleProvider(object):
             if "content-type" not in headers:
                 headers["content-type"] = self.content_type
             body_data = self._encode_body(body)
-            self.logger.debug("body:\n%s", self._mask_sensitive_data(body_data))
+            if self._log_request_body:
+                self.logger.debug("body:\n%s", self._mask_sensitive_data(body_data))
 
         # 处理headers
         if self.accept and "accept" not in headers and "Accept" not in headers:

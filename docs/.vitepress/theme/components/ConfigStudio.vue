@@ -1875,6 +1875,11 @@ function hasHttpUrlCredentials(value: string): boolean {
   return Boolean(url?.username || url?.password)
 }
 
+function providerToken(name: unknown, token: unknown): string | undefined {
+  if (typeof token === 'string') return token
+  if (name === 'callback' && isPlainObject(token)) return JSON.stringify(token)
+}
+
 function validateCommonFields(
   value: Record<string, unknown>,
   path: string,
@@ -1888,7 +1893,7 @@ function validateCommonFields(
       )
     }
   })
-  if ('token' in value && typeof value.token !== 'string') {
+  if ('token' in value && providerToken(providerScoped ? value.provider : value.dns, value.token) === undefined) {
     diagnostics.push(
       makeDiagnostic(childPath(path, 'token'), 'error', '必须是字符串。', 'Must be a string.'),
     )
@@ -2036,7 +2041,7 @@ function validateProviderRuntime(
   if (!meta) return
   const rawId = typeof provider.id === 'string' ? provider.id : ''
   const id = rawId.trim()
-  const token = typeof provider.token === 'string' ? provider.token : ''
+  const token = providerToken(providerName, provider.token) ?? ''
   const endpoint = typeof provider.endpoint === 'string' ? provider.endpoint.trim() : ''
   const idBlocksEnvironment = 'id' in provider && !id
   const tokenBlocksEnvironment = 'token' in provider && !token
@@ -3485,7 +3490,7 @@ function providerStateFromObject(
     id: typeof value.id === 'string' ? value.id : '',
     idPresent: 'id' in value,
     idNull: value.id === null,
-    token: typeof value.token === 'string' ? value.token : '',
+    token: providerToken(providerName, value.token) ?? '',
     tokenPresent: 'token' in value,
     endpoint: typeof value.endpoint === 'string' ? value.endpoint : '',
     endpointPresent: 'endpoint' in value,
