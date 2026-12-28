@@ -116,6 +116,32 @@ class TestWebSubcommand(unittest.TestCase):
         self.assertEqual(captured[0]["config"], config_path)
         self.assertEqual(captured[0]["interval"], 7)
 
+    def test_attached_config_interval_starts_web_dashboard(self):
+        """Read the interval from the file attached to the short option."""
+        path = os.path.join(self.temp_dir, "site=home.json")
+        os.rename(self._config_file(interval=7), path)
+        for prefix in ("-c", "-c="):
+            sys.argv = ["ddns", prefix + path]
+            with patch("ddns.config.cli.DEFAULT_CONFIG_PATHS", ()), patch(
+                "ddns.config.cli.load_env_config", return_value={}
+            ):
+                with patch("ddns.config.cli._handle_web_command") as handler:
+                    with self.assertRaises(SystemExit) as context:
+                        load_config("Test DDNS", "Test doc", "1.0.0", "2026-01-01")
+            self.assertEqual(context.exception.code, 0)
+            self.assertEqual(handler.call_args[0][0]["config"], path)
+            self.assertEqual(handler.call_args[0][0]["interval"], 7)
+
+    def test_attached_config_does_not_inherit_default_interval(self):
+        """A one-shot config must not start the default file's dashboard."""
+        default = self._config_file(interval=8)
+        sys.argv = ["ddns", "-coneshot.json"]
+        with patch("ddns.config.cli.DEFAULT_CONFIG_PATHS", (default,)), patch(
+            "ddns.config.cli.load_env_config", return_value={}
+        ):
+            args = load_config("Test DDNS", "Test doc", "1.0.0", "2026-01-01")
+        self.assertEqual(args["config"], ["oneshot.json"])
+
     def test_default_config_interval_starts_web_dashboard(self):
         """Detect a root interval in the default local configuration."""
         config_path = self._config_file(interval=8)
