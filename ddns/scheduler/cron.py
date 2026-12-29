@@ -101,6 +101,8 @@ class CronScheduler(BaseScheduler):
                 modified_lines.append(uncommented if uncommented else line)
             elif action == "disable" and not line.strip().startswith("#"):
                 modified_lines.append("# " + line)  # Disable: comment the line
+            elif action in ("enable", "disable"):
+                modified_lines.append(line)  # Already in the requested state
             else:
                 raise ValueError("Invalid action: {}".format(action))
 
