@@ -370,10 +370,14 @@ def _cli_config_paths(arguments):
                 result.append(arguments[index])
                 index += 1
             continue
-        if argument.startswith("--config="):
+        if argument.startswith(("--config=", "-c")):
             if result is None:
                 result = []
-            result.append(argument.split("=", 1)[1])
+            # argparse accepts both -cFILE and -c=FILE. Keep any '=' in the path.
+            if argument.startswith(("--config=", "-c=")):
+                result.append(argument.split("=", 1)[1])
+            else:
+                result.append(argument[2:])
         index += 1
     return result
 
@@ -463,7 +467,7 @@ def _validate_web_mode_arguments():
         if argument in value_options:
             index += 2
             continue
-        if argument in flag_options or argument.startswith(long_value_prefixes):
+        if argument in flag_options or argument.startswith("-c") or argument.startswith(long_value_prefixes):
             index += 1
             continue
         sys.stderr.write(
