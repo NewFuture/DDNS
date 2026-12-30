@@ -163,6 +163,15 @@ class TestCronScheduler(unittest.TestCase):
                 cron_entry = u"\n".join(call_args)  # fmt: skip
                 self.assertIn("# */5 * * * * cd /path && python3 -m ddns # DDNS: auto-update", cron_entry)
 
+    def test_enable_disable_keep_a_task_already_in_that_state(self):
+        """Enabling an active task or disabling a commented one succeeds and changes nothing"""
+        active = "*/5 * * * * cd /path && python3 -m ddns # DDNS: auto-update"
+        for action, line in ((self.scheduler.enable, active), (self.scheduler.disable, "# " + active)):
+            with patch("ddns.scheduler.cron.try_run", return_value="0 1 * * * other\n" + line + "\n"):
+                with patch.object(self.scheduler, "_update_crontab", return_value=True) as mock_update:
+                    self.assertTrue(action())
+                    mock_update.assert_called_once_with(["0 1 * * * other", line])
+
     def test_modify_cron_lines_uninstall(self):
         """Test _modify_cron_lines method for uninstall operation"""
         with patch("ddns.scheduler.cron.try_run") as mock_run:
