@@ -619,22 +619,23 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
       - uses: docker/setup-buildx-action@v4
-      - name: docker load and push
+      - name: Push tested platform images and annotated OCI index
+        shell: bash
         run: |
-          set -ex
-          for f in $(ls ddns-oci-*.tar); do
-            docker load -i "$f"
-            docker push ${{ env.DOCKER_IMG }}:$(basename "$f" | sed 's/ddns-oci-//;s/.tar//')
+          set -euo pipefail
+          sources=()
+          for archive in ddns-oci-*.tar; do
+            tag=${archive#ddns-oci-}
+            source="$DOCKER_IMG:${tag%.tar}"
+            skopeo copy --format oci "docker-archive:$archive:$source" "docker://$source"
+            sources+=("$source")
           done
-      - name: merge and push images
-        run: |
-          set -ex
           docker buildx imagetools create \
           -t ${{ env.DOCKER_IMG }}:${{ github.ref_name }} \
           -t newfuture/ddns:${{ github.ref_name }} \
           ${{ github.ref_name=='master' && '-t $DOCKER_IMG:edge' }} \
           ${{ github.ref_name=='master' && '-t newfuture/ddns:edge' }} \
-          $(docker images --format "{{.Repository}}:{{.Tag}}" ${{ env.DOCKER_IMG }}:*) \
+          "${sources[@]}" \
           --annotation "index:org.opencontainers.image.url=https://ddns.newfuture.cc" \
           --annotation "index:org.opencontainers.image.description=DDNS docker ${{ github.ref_name }} CI build (unstable version),集成测试(非稳定版)" \
           --annotation "index:org.opencontainers.image.authors=NewFuture,NN708"
