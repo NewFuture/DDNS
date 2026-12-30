@@ -242,49 +242,19 @@ jobs:
   build-linux-binaries:
     needs: preflight
     strategy:
+      fail-fast: false
       matrix:
         host: [amd, arm]
         libc: [musl, glibc]
     runs-on: ubuntu-${{ matrix.host == 'arm' && '24.04-arm' || 'latest' }}
-    timeout-minutes: 10
-    env:
-      platforms: ${{ matrix.host == 'amd' && 'linux/386,linux/amd64' || matrix.libc == 'glibc' && 'linux/arm/v7,linux/arm64/v8' || 'linux/arm/v6,linux/arm/v7,linux/arm64/v8' }}
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
+      - uses: ./.github/actions/build-linux
         with:
-          context: .
-          file: docker/${{ matrix.libc }}.Dockerfile
-          platforms: ${{ env.platforms }}
-          push: false
-          tags: ddnsbin
-          target: export
-          outputs: type=local,dest=./output
-          build-args: |
-            BUILDER=ghcr.io/newfuture/nuitka-builder:${{ matrix.libc }}-master
-            GITHUB_REF_NAME=${{ needs.preflight.outputs.release_tag }}
-      - name: Test built binaries
-        run: |
-          set -ex
-          for f in output/*/ddns; do
-            platform=$(basename "$(dirname "$f")" | tr '_' '/')
-            tests/scripts/test-in-docker.sh "$platform" "${{ matrix.libc }}" "$f"
-          done
-      - name: Flatten output directory structure
-        run: |
-          set -e
-          mkdir -p dist
-          for f in output/*/ddns; do
-            name=$(basename "$(dirname "$f")")
-            mv "$f" "dist/ddns-${{ matrix.libc }}-$name"
-          done
-      - uses: actions/upload-artifact@v7
-        with:
-          name: release-linux-${{ matrix.libc }}-${{ matrix.host }}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: 14
+          host: ${{ matrix.host }}
+          libc: ${{ matrix.libc }}
+          release_tag: ${{ needs.preflight.outputs.release_tag }}
 
   build-docker:
     needs: preflight
@@ -445,7 +415,7 @@ jobs:
           fi
 
   publish-pypi:
-    needs: [preflight, build-pypi, build-docker, build-native-binaries, build-linux-binaries, validate-release]
+    needs: validate-release
     runs-on: ubuntu-latest
     timeout-minutes: 5
     environment:
@@ -464,7 +434,7 @@ jobs:
           print-hash: true
 
   publish-docker:
-    needs: [preflight, build-pypi, build-docker, build-native-binaries, build-linux-binaries, validate-release]
+    needs: [preflight, validate-release]
     runs-on: ubuntu-latest
     timeout-minutes: 150
     environment:
@@ -544,7 +514,7 @@ jobs:
           docker buildx imagetools create "${dockerhub_tags[@]}" "${annotations[@]}" "${dockerhub_sources[@]}"
 
   publish-github:
-    needs: [preflight, build-pypi, build-docker, build-native-binaries, build-linux-binaries, validate-release]
+    needs: [preflight, validate-release]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment:

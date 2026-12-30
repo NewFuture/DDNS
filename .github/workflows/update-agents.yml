@@ -9,6 +9,7 @@ on:
     paths:
       - 'AGENTS.md'
       - '.agents/**'
+      - '.github/actions/**'
       - '.github/agents/**'
       - '.github/copilot-instructions.md'
       - '.github/aw/**'

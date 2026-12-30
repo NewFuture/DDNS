@@ -76,21 +76,19 @@ def lanes_for_path(path: str) -> tuple[str, ...]:
         "ddns/config/field-model.json",
     ):
         lanes.append("Docs")
-    if path.startswith(("docker/", ".github/workflows/", ".github/patch.py")) or path in (
-        "run.py",
-        "pyproject.toml",
-        "setup.cfg",
-        "requirements.txt",
-        "docs/public/install.sh",
-        "docs/esa.js",
+    workflow = path.startswith((".github/workflows/", ".github/actions/"))
+    if (
+        workflow
+        or path.startswith(("docker/", ".github/patch.py"))
+        or path
+        in ("run.py", "pyproject.toml", "setup.cfg", "requirements.txt", "docs/public/install.sh", "docs/esa.js")
     ):
         lanes.append("Build/Release")
     if (
         path in ("AGENTS.md", ".github/copilot-instructions.md")
         or path.endswith("/AGENTS.md")
-        or path.startswith(
-            (".agents/", ".github/agents/", ".github/instructions/", ".github/scripts/", ".github/workflows/", "tools/")
-        )
+        or workflow
+        or path.startswith((".agents/", ".github/agents/", ".github/instructions/", ".github/scripts/", "tools/"))
     ):
         lanes.append("Agent/Workflow")
 
