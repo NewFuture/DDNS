@@ -512,7 +512,6 @@ jobs:
           shopt -s nullglob
           archives=(promotion/ddns-oci-*.tar)
           test "${#archives[@]}" -eq 8
-          for archive in "${archives[@]}"; do docker load -i "$archive"; done
 
           IFS=',' read -ra PLATFORMS <<< "$platforms"
           ghcr_sources=()
@@ -521,10 +520,9 @@ jobs:
             platform_tag=$(printf '%s-%s' "$RELEASE_TAG" "$platform" | tr '/' '_')
             ghcr_source="$DOCKER_IMG:$platform_tag"
             dockerhub_source="newfuture/ddns:$platform_tag"
-            docker image inspect "$ghcr_source" >/dev/null
-            docker tag "$ghcr_source" "$dockerhub_source"
-            docker push "$ghcr_source"
-            docker push "$dockerhub_source"
+            archive="docker-archive:promotion/ddns-oci-${platform_tag}.tar:$ghcr_source"
+            skopeo copy --format oci "$archive" "docker://$ghcr_source"
+            skopeo copy --format oci "$archive" "docker://docker.io/$dockerhub_source"
             ghcr_sources+=("$ghcr_source")
             dockerhub_sources+=("$dockerhub_source")
           done
