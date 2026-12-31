@@ -300,68 +300,14 @@ jobs:
         host: [ amd, arm ]
         libc: [ musl, glibc ]
     runs-on: ubuntu-${{ matrix.host == 'arm' && '24.04-arm' || 'latest' }}
-    env:
-      # glibc: 基于 debian linux/386,linux/amd64,linux/arm/v7,linux/arm64/v8
-      # musl: 基于 alpine  linux/386,linux/amd64,linux/arm64/v8,linux/arm/v7,linux/arm/v6
-      platforms: ${{ matrix.host == 'amd' && 'linux/386,linux/amd64' || matrix.libc == 'glibc' && 'linux/arm/v7,linux/arm64/v8' || 'linux/arm/v6,linux/arm/v7,linux/arm64/v8' }}
     # Emulated 32-bit ARM compilation can take more than ten minutes.
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-
-      # The Docker 29.4.2 seccomp profile on ubuntu-latest breaks i386 glibc sockets.
-      - uses: docker/setup-docker-action@v5.8.0
-        if: matrix.host == 'amd' && matrix.libc == 'glibc'
+      - uses: ./.github/actions/build-linux
         with:
-          version: v29.10.2
-          set-host: true
-
-      - &setup-qemu
-        uses: docker/setup-qemu-action@v4
-        if: matrix.host != 'amd'
-        with:
-          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-          platforms: ${{ matrix.host == 'arm' && 'arm' || env.platforms }}
-          cache-image: ${{ matrix.host == 'qemu' }}
-
-      - uses: docker/setup-buildx-action@v4
-      - uses: docker/build-push-action@v7
-        with:
-          context: .
-          file: docker/${{ matrix.libc }}.Dockerfile
-          platforms: ${{ env.platforms }}
-          push: false
-          tags: ddnsbin
-          target: export
-          outputs: type=local,dest=./output
-          build-args: |
-            BUILDER=ghcr.io/newfuture/nuitka-builder:${{matrix.libc}}-master
-            GITHUB_REF_NAME=${{ github.ref_name }}
-      # 测试构建的二进制文件
-      - name: Test built binaries
-        run: |
-          set -ex
-          for f in output/*/ddns; do
-            platform=$(basename $(dirname "$f") | tr '_' '/')
-            tests/scripts/test-in-docker.sh $platform ${{matrix.libc}} "$f"
-          done
-
-      # 输出目录结构扁平化
-      - name: Flatten output directory structure
-        run: |
-          set -e
-          mkdir -p dist
-          for f in output/*/ddns; do
-            name=$(basename "$(dirname "$f")")
-            mv "$f" "dist/ddns-${{ matrix.libc }}-$name"
-          done
-      - name: Upload build result
-        uses: actions/upload-artifact@v7
-        with:
-          name: ddns-${{ matrix.libc }}-${{ matrix.host}}
-          path: dist/*
-          if-no-files-found: error
-          retention-days: ${{ github.event_name == 'push' && 14 || 3 }}
+          host: ${{ matrix.host }}
+          libc: ${{ matrix.libc }}
           
   prepare-docker:
     runs-on: ubuntu-latest
@@ -423,7 +369,12 @@ jobs:
       - run: python3 .github/patch.py docker
         env:
           GITHUB_REF_NAME: ${{ github.ref_name }}
-      - *setup-qemu
+      - uses: docker/setup-qemu-action@v4
+        if: matrix.host != 'amd'
+        with:
+          image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+          platforms: ${{ matrix.host == 'arm' && 'arm' || env.platforms }}
+          cache-image: ${{ matrix.host == 'qemu' }}
       - uses: docker/setup-buildx-action@v4
         id: buildx
 

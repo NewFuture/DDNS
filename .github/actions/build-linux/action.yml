@@ -1,0 +1,66 @@
+name: Build Linux binaries
+description: Build, test and package the Linux binaries for one host and libc.
+inputs:
+  host:
+    description: Runner architecture (amd or arm)
+    required: true
+  libc:
+    description: Target C library (glibc or musl)
+    required: true
+  release_tag:
+    description: Validated release tag; CI uses the triggering ref instead
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    # Docker 29.4.2 on ubuntu-latest breaks i386 glibc sockets.
+    - uses: docker/setup-docker-action@v5.8.0
+      if: inputs.host == 'amd' && inputs.libc == 'glibc'
+      with:
+        version: v29.10.2
+        set-host: true
+
+    # Some ARM64 runners cannot execute 32-bit ARM binaries natively.
+    - uses: docker/setup-qemu-action@v4
+      if: inputs.host == 'arm'
+      with:
+        image: docker.io/tonistiigi/binfmt:qemu-v10.2.3-68@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
+        platforms: arm
+        cache-image: false
+
+    - uses: docker/setup-buildx-action@v4
+    - uses: docker/build-push-action@v7
+      with:
+        context: .
+        file: docker/${{ inputs.libc }}.Dockerfile
+        platforms: ${{ inputs.host == 'amd' && 'linux/386,linux/amd64' || inputs.libc == 'glibc' && 'linux/arm/v7,linux/arm64/v8' || 'linux/arm/v6,linux/arm/v7,linux/arm64/v8' }}
+        push: false
+        tags: ddnsbin
+        target: export
+        outputs: type=local,dest=./output
+        build-args: |
+          BUILDER=ghcr.io/newfuture/nuitka-builder:${{ inputs.libc }}-master
+          GITHUB_REF_NAME=${{ inputs.release_tag || github.ref_name }}
+
+    - name: Test and package built binaries
+      shell: bash
+      env:
+        LIBC: ${{ inputs.libc }}
+      run: |
+        set -euo pipefail
+        mkdir -p dist
+        for f in output/*/ddns; do
+          name=$(basename "$(dirname "$f")")
+          platform=$(echo "$name" | tr '_' '/')
+          tests/scripts/test-in-docker.sh "$platform" "$LIBC" "$f"
+          mv "$f" "dist/ddns-$LIBC-$name"
+        done
+
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ${{ inputs.release_tag && 'release-linux' || 'ddns' }}-${{ inputs.libc }}-${{ inputs.host }}
+        path: dist/*
+        if-no-files-found: error
+        retention-days: ${{ github.event_name == 'pull_request' && 3 || 14 }}

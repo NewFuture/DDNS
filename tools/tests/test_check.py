@@ -35,6 +35,9 @@ class LaneSelectionTests(unittest.TestCase):
     def test_dot_directories_are_preserved_for_agent_lane(self) -> None:
         self.assertEqual(check.normalize_path("./.github/workflows/build.yml"), ".github/workflows/build.yml")
         self.assertEqual(check.lanes_for_path(".github/workflows/build.yml"), ("Build/Release", "Agent/Workflow"))
+        self.assertEqual(
+            check.lanes_for_path(".github/actions/build-linux/action.yml"), ("Build/Release", "Agent/Workflow")
+        )
         self.assertEqual(check.normalize_path(".agents/skills/example/SKILL.md"), ".agents/skills/example/SKILL.md")
         self.assertEqual(check.lanes_for_path(".agents/skills/example/SKILL.md"), ("Agent/Workflow",))
 
